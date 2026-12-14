@@ -1,7 +1,12 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::{testutils::{Address as _, Ledger as _}, token, Address, BytesN, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    token, Address, Bytes, BytesN, Env,
+};
+
+const DEADLINE: u64 = 10_000;
 
 struct Ctx {
     env: Env,
@@ -15,6 +20,13 @@ struct Ctx {
 impl Ctx {
     fn client(&self) -> EscrowContractClient<'_> {
         EscrowContractClient::new(&self.env, &self.contract)
+    }
+
+    fn open(&self, amount: i128) -> u64 {
+        let (_, hash) = code(&self.env, "kode-rahasia");
+        self.client().create_escrow(
+            &self.buyer, &self.seller, &self.arbiter, &self.token, &amount, &hash, &DEADLINE,
+        )
     }
 }
 
@@ -35,8 +47,11 @@ fn setup() -> Ctx {
     Ctx { env, contract, buyer, seller, arbiter, token }
 }
 
-fn code_hash(env: &Env, seed: u8) -> BytesN<32> {
-    BytesN::from_array(env, &[seed; 32])
+/// Returns the secret code and the sha256 hash the contract stores.
+fn code(env: &Env, text: &str) -> (Bytes, BytesN<32>) {
+    let bytes = Bytes::from_slice(env, text.as_bytes());
+    let digest = env.crypto().sha256(&bytes).to_array();
+    (bytes, BytesN::from_array(env, &digest))
 }
 
 fn balance(env: &Env, token: &Address, who: &Address) -> i128 {
@@ -46,9 +61,7 @@ fn balance(env: &Env, token: &Address, who: &Address) -> i128 {
 #[test]
 fn happy_path_release() {
     let c = setup();
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &500, &code_hash(&c.env, 1), &0,
-    );
+    let id = c.open(500);
     assert_eq!(id, 1);
     assert_eq!(c.client().get_status(&id), Status::Created);
 
@@ -62,38 +75,56 @@ fn happy_path_release() {
 }
 
 #[test]
-fn release_with_code_needs_matching_hash() {
+fn release_with_code_needs_the_secret_code() {
     let c = setup();
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &300, &code_hash(&c.env, 7), &0,
-    );
+    let id = c.open(300);
     c.client().fund(&id);
 
-    let wrong = c.client().try_release_with_code(&id, &code_hash(&c.env, 8));
-    assert!(wrong.is_err());
+    let (wrong, _) = code(&c.env, "kode-palsu");
+    assert!(c.client().try_release_with_code(&id, &wrong).is_err());
     assert_eq!(c.client().get_status(&id), Status::Funded);
 
-    c.client().release_with_code(&id, &code_hash(&c.env, 7));
+    let (right, _) = code(&c.env, "kode-rahasia");
+    c.client().release_with_code(&id, &right);
     assert_eq!(c.client().get_status(&id), Status::Released);
     assert_eq!(balance(&c.env, &c.token, &c.seller), 300);
+}
+
+/// The stored hash is public via get_escrow; sending it back as the "code"
+/// must not release anything.
+#[test]
+fn public_hash_is_not_the_code() {
+    let c = setup();
+    let id = c.open(200);
+    c.client().fund(&id);
+
+    let stored = c.client().get_escrow(&id).code_hash;
+    let as_code = Bytes::from_slice(&c.env, &stored.to_array());
+    assert!(c.client().try_release_with_code(&id, &as_code).is_err());
+    assert_eq!(c.client().get_status(&id), Status::Funded);
 }
 
 #[test]
 fn cannot_fund_twice() {
     let c = setup();
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &100, &code_hash(&c.env, 1), &0,
-    );
+    let id = c.open(100);
     c.client().fund(&id);
     assert!(c.client().try_fund(&id).is_err());
 }
 
 #[test]
+fn cannot_release_twice() {
+    let c = setup();
+    let id = c.open(100);
+    c.client().fund(&id);
+    c.client().release(&id);
+    assert!(c.client().try_release(&id).is_err());
+}
+
+#[test]
 fn refund_returns_money_to_buyer() {
     let c = setup();
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &250, &code_hash(&c.env, 1), &0,
-    );
+    let id = c.open(250);
     c.client().fund(&id);
     c.client().refund(&id);
     assert_eq!(c.client().get_status(&id), Status::Refunded);
@@ -104,29 +135,37 @@ fn refund_returns_money_to_buyer() {
 fn deadline_refund_only_after_deadline() {
     let c = setup();
     c.env.ledger().with_mut(|l| l.timestamp = 1_000);
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &150, &code_hash(&c.env, 1), &2_000,
-    );
+    let id = c.open(150);
     c.client().fund(&id);
 
-    let early = c.client().try_claim_refund_after_deadline(&id);
-    assert!(early.is_err());
+    assert!(c.client().try_claim_refund_after_deadline(&id).is_err());
 
-    c.env.ledger().with_mut(|l| l.timestamp = 2_001);
+    // Exactly at the deadline the claim is already allowed.
+    c.env.ledger().with_mut(|l| l.timestamp = DEADLINE);
     c.client().claim_refund_after_deadline(&id);
     assert_eq!(c.client().get_status(&id), Status::Refunded);
     assert_eq!(balance(&c.env, &c.token, &c.buyer), 1_000);
 }
 
 #[test]
-fn dispute_resolved_to_seller() {
+fn dispute_freezes_the_money() {
     let c = setup();
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &400, &code_hash(&c.env, 1), &0,
-    );
+    let id = c.open(400);
     c.client().fund(&id);
     c.client().open_dispute(&id, &c.buyer);
     assert_eq!(c.client().get_status(&id), Status::Disputed);
+
+    assert!(c.client().try_release(&id).is_err());
+    assert!(c.client().try_refund(&id).is_err());
+    assert!(c.client().try_claim_refund_after_deadline(&id).is_err());
+}
+
+#[test]
+fn dispute_resolved_to_seller() {
+    let c = setup();
+    let id = c.open(400);
+    c.client().fund(&id);
+    c.client().open_dispute(&id, &c.buyer);
 
     c.client().resolve_dispute(&id, &true);
     assert_eq!(c.client().get_status(&id), Status::Resolved);
@@ -136,9 +175,7 @@ fn dispute_resolved_to_seller() {
 #[test]
 fn dispute_resolved_to_buyer() {
     let c = setup();
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &400, &code_hash(&c.env, 1), &0,
-    );
+    let id = c.open(400);
     c.client().fund(&id);
     c.client().open_dispute(&id, &c.seller);
     c.client().resolve_dispute(&id, &false);
@@ -150,18 +187,51 @@ fn dispute_resolved_to_buyer() {
 fn outsider_cannot_open_dispute() {
     let c = setup();
     let outsider = Address::generate(&c.env);
-    let id = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &100, &code_hash(&c.env, 1), &0,
-    );
+    let id = c.open(100);
     c.client().fund(&id);
     assert!(c.client().try_open_dispute(&id, &outsider).is_err());
 }
 
 #[test]
+fn cancel_only_before_funding() {
+    let c = setup();
+    let id = c.open(100);
+    c.client().cancel(&id);
+    assert_eq!(c.client().get_status(&id), Status::Cancelled);
+
+    let id2 = c.open(100);
+    c.client().fund(&id2);
+    assert!(c.client().try_cancel(&id2).is_err());
+}
+
+#[test]
 fn zero_amount_rejected() {
     let c = setup();
+    let (_, hash) = code(&c.env, "x");
     let res = c.client().try_create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &0, &code_hash(&c.env, 1), &0,
+        &c.buyer, &c.seller, &c.arbiter, &c.token, &0, &hash, &DEADLINE,
+    );
+    assert!(res.is_err());
+}
+
+#[test]
+fn same_parties_rejected() {
+    let c = setup();
+    let (_, hash) = code(&c.env, "x");
+    // Arbiter equal to buyer would bias every dispute.
+    let res = c.client().try_create_escrow(
+        &c.buyer, &c.seller, &c.buyer, &c.token, &100, &hash, &DEADLINE,
+    );
+    assert!(res.is_err());
+}
+
+#[test]
+fn past_deadline_rejected() {
+    let c = setup();
+    c.env.ledger().with_mut(|l| l.timestamp = 5_000);
+    let (_, hash) = code(&c.env, "x");
+    let res = c.client().try_create_escrow(
+        &c.buyer, &c.seller, &c.arbiter, &c.token, &100, &hash, &4_999,
     );
     assert!(res.is_err());
 }
@@ -175,11 +245,7 @@ fn missing_escrow_returns_not_found() {
 #[test]
 fn ids_increment() {
     let c = setup();
-    let a = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &10, &code_hash(&c.env, 1), &0,
-    );
-    let b = c.client().create_escrow(
-        &c.buyer, &c.seller, &c.arbiter, &c.token, &10, &code_hash(&c.env, 2), &0,
-    );
+    let a = c.open(10);
+    let b = c.open(10);
     assert_eq!((a, b), (1, 2));
 }

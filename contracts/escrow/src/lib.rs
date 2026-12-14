@@ -2,7 +2,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
-    Address, BytesN, Env,
+    Address, Bytes, BytesN, Env,
 };
 
 // Stellar closes a ledger roughly every 5 seconds, so 17_280 ledgers is one day.
@@ -21,6 +21,7 @@ pub enum Status {
     Refunded,
     Disputed,
     Resolved,
+    Cancelled,
 }
 
 #[contracttype]
@@ -53,7 +54,8 @@ pub enum Error {
     Unauthorized = 4,
     CodeMismatch = 5,
     DeadlineNotPassed = 6,
-    DeadlinePassed = 7,
+    InvalidParties = 7,
+    InvalidDeadline = 8,
 }
 
 #[contract]
@@ -75,6 +77,12 @@ impl EscrowContract {
         buyer.require_auth();
         if amount <= 0 {
             panic_with_error!(&env, Error::InvalidAmount);
+        }
+        if buyer == seller || arbiter == buyer || arbiter == seller {
+            panic_with_error!(&env, Error::InvalidParties);
+        }
+        if deadline <= env.ledger().timestamp() {
+            panic_with_error!(&env, Error::InvalidDeadline);
         }
 
         let id: u64 = env
@@ -141,13 +149,16 @@ impl EscrowContract {
             .publish((symbol_short!("released"), id), escrow.amount);
     }
 
-    /// Seller proves the job with the buyer's confirmation code (sha256 of it).
-    /// Anyone holding the code can settle, so the seller never needs the buyer online.
-    pub fn release_with_code(env: Env, id: u64, code_hash: BytesN<32>) {
+    /// Seller proves the job with the buyer's secret confirmation code.
+    /// Only the sha256 of the code is stored on-chain, so reading the escrow
+    /// does not reveal the code and anyone holding the code can settle.
+    pub fn release_with_code(env: Env, id: u64, code: Bytes) {
         let mut escrow = Self::load(&env, id);
         if escrow.status != Status::Funded {
             panic_with_error!(&env, Error::InvalidStatus);
         }
+        let digest = env.crypto().sha256(&code).to_array();
+        let code_hash = BytesN::<32>::from_array(&env, &digest);
         if code_hash != escrow.code_hash {
             panic_with_error!(&env, Error::CodeMismatch);
         }
@@ -160,10 +171,11 @@ impl EscrowContract {
     }
 
     /// Seller cancels the job and returns the money to the buyer.
+    /// Only while funded: once a dispute is open, the arbiter decides.
     pub fn refund(env: Env, id: u64) {
         let mut escrow = Self::load(&env, id);
         escrow.seller.require_auth();
-        if escrow.status != Status::Funded && escrow.status != Status::Disputed {
+        if escrow.status != Status::Funded {
             panic_with_error!(&env, Error::InvalidStatus);
         }
 
@@ -226,6 +238,18 @@ impl EscrowContract {
             .publish((symbol_short!("resolved"), id), release_to_seller);
     }
 
+    /// Buyer cancels an escrow that was never funded.
+    pub fn cancel(env: Env, id: u64) {
+        let mut escrow = Self::load(&env, id);
+        escrow.buyer.require_auth();
+        if escrow.status != Status::Created {
+            panic_with_error!(&env, Error::InvalidStatus);
+        }
+        escrow.status = Status::Cancelled;
+        Self::save(&env, &escrow);
+        env.events().publish((symbol_short!("cancel"), id), ());
+    }
+
     pub fn get_escrow(env: Env, id: u64) -> Escrow {
         Self::load(&env, id)
     }
@@ -250,16 +274,13 @@ impl EscrowContract {
         );
     }
 
+    /// Read-only load: bumps nothing, so get_escrow/get_status stay pure reads.
     fn load(env: &Env, id: u64) -> Escrow {
         let key = DataKey::Escrow(id);
-        let escrow: Escrow = match env.storage().persistent().get(&key) {
+        match env.storage().persistent().get(&key) {
             Some(e) => e,
             None => panic_with_error!(env, Error::NotFound),
-        };
-        env.storage()
-            .persistent()
-            .extend_ttl(&key, PERSISTENT_LIFETIME_THRESHOLD, PERSISTENT_BUMP_AMOUNT);
-        escrow
+        }
     }
 
     fn save(env: &Env, escrow: &Escrow) {
