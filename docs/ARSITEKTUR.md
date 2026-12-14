@@ -16,10 +16,21 @@
 ## Keamanan
 
 - Setiap fungsi yang mengubah uang memeriksa `require_auth()` pihak yang berhak.
-- Escrow disimpan di persistent storage dengan perpanjangan TTL otomatis
-  (30 hari, diperpanjang tiap akses).
-- `code_hash` disimpan sebagai BytesN<32>, dicocokkan penuh sebelum rilis.
-- Nominal wajib > 0.
+- Escrow disimpan di persistent storage dengan perpanjangan TTL saat data ditulis
+  (`save`: 30 hari); pembacaan murni tidak menulis apa pun.
+- `code_hash` disimpan sebagai BytesN<32> (sha256 kode konfirmasi). Kode asli tidak
+  pernah disimpan; `release_with_code` menerima kode dan menghitung hashnya di kontrak.
+- Event memakai `#[contractevent]` (Created, Funded, Released, Refunded, Disputed,
+  Resolved, Cancelled), bukan `events().publish` yang deprecated.
+- Nominal wajib > 0, pihak tidak boleh sama, dan tenggat wajib di masa depan.
+
+## Deployment testnet (15 Des 2026, oleh Zemo)
+
+- Contract ID: `CACOEX6ABPMAFJNBDCYNGACFJKOOUY3S4FGIXHRRCD23P453QH6XLR3N`
+- Explorer: https://stellar.expert/explorer/testnet/contract/CACOEX6ABPMAFJNBDCYNGACFJKOOUY3S4FGIXHRRCD23P453QH6XLR3N
+- Wasm hash: `9f3ffa14617f90f933180d962243389d64f987b6e0435a9854535e079e363747`
+- Catatan: deploy dilakukan dari commit `70219f5`; kontrak yang dites ulang setelah
+  migrasi event butuh deploy baru.
 
 ## Pembagian kerja (koordinasi Zemo)
 
@@ -31,9 +42,9 @@
 
 ## Peta jalan
 
-- [x] Kerangka kontrak + 11 unit test
-- [ ] Build wasm terbukti di mesin Zemo
-- [ ] Deploy testnet
+- [x] Kerangka kontrak + unit test
+- [x] Build wasm terbukti (CI GitHub Actions + mesin Zemo)
+- [x] Deploy testnet (contract ID di atas)
 - [ ] Backend API + penyimpanan pesanan
 - [ ] Frontend bengkel
 - [ ] Integrasi Twilio (notifikasi kode konfirmasi)

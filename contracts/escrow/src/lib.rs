@@ -1,7 +1,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
     Address, Bytes, BytesN, Env,
 };
 
@@ -58,6 +58,60 @@ pub enum Error {
     InvalidDeadline = 8,
 }
 
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Created {
+    #[topic]
+    pub id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Funded {
+    #[topic]
+    pub id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Released {
+    #[topic]
+    pub id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Refunded {
+    #[topic]
+    pub id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Disputed {
+    #[topic]
+    pub id: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Resolved {
+    #[topic]
+    pub id: u64,
+    pub release_to_seller: bool,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Cancelled {
+    #[topic]
+    pub id: u64,
+}
+
 #[contract]
 pub struct EscrowContract;
 
@@ -110,7 +164,7 @@ impl EscrowContract {
             .instance()
             .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);
 
-        env.events().publish((symbol_short!("created"), id), amount);
+        Created { id, amount }.publish(&env);
         id
     }
 
@@ -130,8 +184,7 @@ impl EscrowContract {
 
         escrow.status = Status::Funded;
         Self::save(&env, &escrow);
-        env.events()
-            .publish((symbol_short!("funded"), id), escrow.amount);
+        Funded { id, amount: escrow.amount }.publish(&env);
     }
 
     /// Buyer confirms the job is done and pays the seller.
@@ -145,8 +198,7 @@ impl EscrowContract {
         Self::pay_seller(&env, &escrow);
         escrow.status = Status::Released;
         Self::save(&env, &escrow);
-        env.events()
-            .publish((symbol_short!("released"), id), escrow.amount);
+        Released { id, amount: escrow.amount }.publish(&env);
     }
 
     /// Seller proves the job with the buyer's secret confirmation code.
@@ -166,8 +218,7 @@ impl EscrowContract {
         Self::pay_seller(&env, &escrow);
         escrow.status = Status::Released;
         Self::save(&env, &escrow);
-        env.events()
-            .publish((symbol_short!("released"), id), escrow.amount);
+        Released { id, amount: escrow.amount }.publish(&env);
     }
 
     /// Seller cancels the job and returns the money to the buyer.
@@ -182,8 +233,7 @@ impl EscrowContract {
         Self::pay_buyer(&env, &escrow);
         escrow.status = Status::Refunded;
         Self::save(&env, &escrow);
-        env.events()
-            .publish((symbol_short!("refunded"), id), escrow.amount);
+        Refunded { id, amount: escrow.amount }.publish(&env);
     }
 
     /// Buyer takes the money back when the workshop misses the deadline.
@@ -200,8 +250,7 @@ impl EscrowContract {
         Self::pay_buyer(&env, &escrow);
         escrow.status = Status::Refunded;
         Self::save(&env, &escrow);
-        env.events()
-            .publish((symbol_short!("refunded"), id), escrow.amount);
+        Refunded { id, amount: escrow.amount }.publish(&env);
     }
 
     /// Either side freezes the money until the arbiter decides.
@@ -216,7 +265,7 @@ impl EscrowContract {
         opener.require_auth();
         escrow.status = Status::Disputed;
         Self::save(&env, &escrow);
-        env.events().publish((symbol_short!("dispute"), id), ());
+        Disputed { id }.publish(&env);
     }
 
     /// Arbiter settles a dispute: true pays the seller, false refunds the buyer.
@@ -234,8 +283,7 @@ impl EscrowContract {
         }
         escrow.status = Status::Resolved;
         Self::save(&env, &escrow);
-        env.events()
-            .publish((symbol_short!("resolved"), id), release_to_seller);
+        Resolved { id, release_to_seller }.publish(&env);
     }
 
     /// Buyer cancels an escrow that was never funded.
@@ -247,7 +295,7 @@ impl EscrowContract {
         }
         escrow.status = Status::Cancelled;
         Self::save(&env, &escrow);
-        env.events().publish((symbol_short!("cancel"), id), ());
+        Cancelled { id }.publish(&env);
     }
 
     pub fn get_escrow(env: Env, id: u64) -> Escrow {

@@ -249,3 +249,15 @@ fn ids_increment() {
     let b = c.open(10);
     assert_eq!((a, b), (1, 2));
 }
+
+/// With no mocked auth at all, state-changing calls must fail: proves
+/// require_auth is really enforced and not bypassed by the contract.
+#[test]
+fn auth_is_enforced() {
+    let c = setup();
+    let id = c.open(100);
+    c.env.mock_auths(&[]);
+    assert!(c.client().try_fund(&id).is_err());
+    assert!(c.client().try_cancel(&id).is_err());
+    assert_eq!(c.client().get_status(&id), Status::Created);
+}
