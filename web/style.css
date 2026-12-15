@@ -132,6 +132,8 @@ form { display: flex; flex-direction: column; gap: 14px; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 
 input {
+  width: 100%;
+  min-width: 0;
   padding: 11px 12px;
   border-radius: 10px;
   border: 1px solid var(--line);
@@ -204,8 +206,13 @@ input:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(99, 102,
 .onchain-row span:last-child { color: var(--text); text-align: right; word-break: break-all; }
 #onchain-id { max-width: 200px; }
 
+.panel { min-width: 0; }
+
+.contract-id { overflow-wrap: anywhere; word-break: break-word; }
+
 @media (max-width: 900px) {
   body { grid-template-columns: 1fr; }
+  main, .sidebar { min-width: 0; }
   .sidebar { flex-direction: row; align-items: center; gap: 16px; padding: 14px 16px; border-right: none; border-bottom: 1px solid var(--line); }
   nav { flex-direction: row; overflow-x: auto; }
   .sidebar-foot { margin: 0 0 0 auto; }
