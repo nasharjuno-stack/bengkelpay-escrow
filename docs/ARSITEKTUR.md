@@ -41,12 +41,19 @@
   `GET /api/health`, `GET /api/config`, `GET|POST /api/orders`,
   `GET /api/orders/<id>`, `PATCH /api/orders/<id>/status`. Web statis dilayani
   dari folder `web/`.
-- `backend/test_app.py`: 10 tes end-to-end lewat HTTP nyata (server di thread,
+- `backend/test_app.py`: 15 tes end-to-end lewat HTTP nyata (server di thread,
   database sementara). Jalankan: `python3 backend/test_app.py`.
 - `web/`: dashboard bengkel (form pesanan, daftar pesanan, kartu KPI, kartu
   kontrak). Satu halaman, tanpa framework, tanpa `alert()`.
-- Catatan jujur: web belum menandatangani transaksi on-chain; integrasi dompet
-  (Freighter) adalah langkah berikutnya. Kontrak tetap sumber kebenaran dana.
+- `web/wallet.js`: integrasi dompet Freighter (connect, create, read, fund,
+  release) memakai `@stellar/stellar-sdk` dari browser; kontrak tetap sumber
+  kebenaran dana. Jalur tanda tangan + create sudah dibuktikan di testnet lewat
+  skrip Node (escrow #5), tetapi klik di ekstensi Freighter asli belum teruji
+  di browser headless.
+- Demo statis GitHub Pages (`docs/`) tidak punya backend; `/api/config` gagal
+  dan web memakai fallback contract ID testnet di `web/app.js` supaya escrow
+  on-chain tetap bisa dicoba lewat dompet. Daftar pesanan backend tidak jalan
+  di sana.
 
 ## Pembagian kerja (koordinasi Zemo)
 
@@ -61,7 +68,7 @@
 - [x] Kerangka kontrak + unit test
 - [x] Build wasm terbukti (CI GitHub Actions + mesin Zemo)
 - [x] Deploy testnet (contract ID di atas)
-- [x] Backend API + penyimpanan pesanan (10 tes HTTP)
+- [x] Backend API + penyimpanan pesanan (15 tes HTTP)
 - [x] Frontend bengkel (dashboard, QC browser desktop + HP)
-- [ ] Integrasi dompet Freighter + panggilan kontrak dari web
+- [x] Integrasi dompet Freighter + panggilan kontrak dari web (jalur SDK teruji; klik ekstensi asli belum)
 - [ ] Integrasi Twilio (notifikasi kode konfirmasi)

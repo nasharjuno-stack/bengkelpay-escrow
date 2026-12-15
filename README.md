@@ -7,6 +7,12 @@ the job. The money is released when the customer confirms, when the workshop
 presents the customer's completion code, or when an arbiter settles a dispute.
 If the workshop misses the deadline, the customer can claim the money back.
 
+**Live demo (static):** https://nasharjuno-stack.github.io/bengkelpay-escrow/
+
+**Contract on Stellar testnet:**
+`CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB`
+([explorer](https://stellar.expert/explorer/testnet/contract/CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB))
+
 ## The problem
 
 Small workshops (bengkel) in Indonesia usually ask for a down payment before
@@ -46,6 +52,65 @@ or refunded twice; a dispute truly freezes the money; the public code hash is
 not the code; identical parties, zero amounts, and past deadlines are
 rejected; every money-moving call requires the right party's authorization.
 
+## What's built
+
+- **Soroban contract** (`contracts/escrow/`) — the escrow logic above, with
+  `#[contractevent]` events (`Created`, `Funded`, `Released`, `Refunded`,
+  `Disputed`, `Resolved`, `Cancelled`). Deployed on testnet (below).
+- **Backend API** (`backend/app.py`) — a dependency-free Python (stdlib) JSON
+  service over SQLite. It stores order metadata for the workshop UI and serves
+  the web interface; the contract remains the source of truth for money.
+  Endpoints: `GET /api/health`, `GET /api/config`, `GET|POST /api/orders`,
+  `GET /api/orders/<id>`, `PATCH /api/orders/<id>/status` (status transitions
+  are guarded). Party addresses are fully validated, including the StrKey
+  checksum.
+- **Web dashboard** (`web/`) — a single-page workshop/customer interface with
+  no framework: order form, order list, KPIs, contract card, and an on-chain
+  panel. With the Freighter wallet connected on testnet, the page can create
+  an escrow on-chain, read an escrow back from the contract via Soroban RPC,
+  and fund it. Amounts are parsed as exact decimal strings into stroops with
+  `BigInt` (no floats, max 7 decimals, i128 bound enforced).
+- **Static demo copy** (`docs/`) — the same web assets with relative paths,
+  published via GitHub Pages.
+
+## Live demo and its honest limits
+
+Demo: https://nasharjuno-stack.github.io/bengkelpay-escrow/
+
+GitHub Pages serves static files only, so the backend API does not run there:
+the order list, order form, and KPI cards have no data on the public demo.
+Known limitation at the current commit: the page loads the contract ID from
+the backend's `/api/config` and has no static fallback yet, so the on-chain
+panel is also blocked on Pages until that fallback is added. The full flow —
+orders plus on-chain create/read/fund — works when run locally as below.
+The contract itself is live on testnet and can be inspected in the explorer
+regardless of the demo page.
+
+## Run it locally
+
+Requirements: Python 3. No third-party packages needed for the backend or web.
+
+```bash
+python3 backend/app.py
+# BengkelPay service on http://127.0.0.1:8000
+```
+
+Then open http://127.0.0.1:8000 — the backend serves both the API and the web
+dashboard. Optional environment variables: `PORT` (default `8000`),
+`BENGKELPAY_DB` (SQLite path), `BENGKELPAY_CONTRACT` (contract ID override).
+
+To try the on-chain panel, install the Freighter browser extension, switch it
+to **TESTNET**, fund the account from the testnet friendbot, then connect the
+wallet on the page to create, read, and fund escrows against the testnet
+contract. No real funds are involved.
+
+The wallet bundle (`web/vendor/wallet.js`, Soroban SDK + Freighter API) is
+prebuilt and committed. To rebuild it after changing `web/src/wallet-entry.js`:
+
+```bash
+cd web && npm install && npm run build:wallet
+```
+
 ## Contract functions
 
 | Function | Who | What it does |
@@ -61,9 +126,6 @@ rejected; every money-moving call requires the right party's authorization.
 | `cancel(id)` | buyer | Cancel before funding |
 | `get_escrow(id)` / `get_status(id)` | anyone | Read escrow data / status |
 
-The contract emits `Created`, `Funded`, `Released`, `Refunded`, `Disputed`,
-`Resolved`, and `Cancelled` events using `#[contractevent]`.
-
 ## Live on Stellar testnet
 
 - Contract ID: `CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB`
@@ -73,13 +135,15 @@ The contract emits `Created`, `Funded`, `Released`, `Refunded`, `Disputed`,
 This is a testnet deployment for the Stellar Hacks: Full Orbit hackathon.
 No real funds are involved.
 
-## Build, test, deploy
+## Build and test
 
-Requirements: Rust with the `wasm32v1-none` target and the Stellar CLI.
+Requirements for the contract: Rust with the `wasm32v1-none` target and the
+Stellar CLI.
 
 ```bash
-cargo test --workspace      # 18 unit tests
-stellar contract build      # produces target/wasm32v1-none/release/escrow.wasm
+cargo test --workspace        # 18 contract unit tests
+python3 backend/test_app.py   # 15 backend HTTP tests
+stellar contract build        # produces target/wasm32v1-none/release/escrow.wasm
 ```
 
 Deploy your own instance to testnet:
@@ -91,22 +155,23 @@ stellar contract deploy \
   --network testnet
 ```
 
-CI (`.github/workflows/ci.yml`) runs the tests and the contract build on
-every push.
+CI (`.github/workflows/ci.yml`) runs the contract tests, the backend tests,
+and the contract build on every push.
 
 ## Repository structure
 
 - `contracts/escrow/` — Soroban escrow contract and unit tests
-- `backend/` — API service (next stage)
-- `web/` — workshop/customer web interface (next stage)
-- `docs/ARSITEKTUR.md` — architecture and deployment notes (Indonesian)
+- `backend/` — Python stdlib API service and HTTP tests
+- `web/` — workshop/customer web dashboard and Freighter wallet integration
+- `docs/` — static copy of the web demo for GitHub Pages, plus
+  `docs/ARSITEKTUR.md` (architecture and deployment notes, Indonesian)
 
 ## Status
 
-Built for **Stellar Hacks: Full Orbit** (December 2026). The escrow contract
-is complete, tested (18 tests), and deployed on testnet. The backend and web
-interface are the next stage. This is hackathon software, not yet audited and
-not for mainnet use with real funds.
+Built for **Stellar Hacks: Full Orbit** (December 2026). The contract, backend,
+and web dashboard are complete and tested (18 contract tests, 15 backend
+tests), and the contract is deployed on testnet. This is hackathon software:
+not yet audited and not for mainnet use with real funds.
 
 ## License
 

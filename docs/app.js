@@ -80,6 +80,13 @@ async function loadOrders() {
   }
 }
 
+const FALLBACK_CONFIG = {
+  network: "testnet",
+  contract: "CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB",
+  explorer:
+    "https://stellar.expert/explorer/testnet/contract/CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB",
+};
+
 async function loadConfig() {
   try {
     const cfg = await api("/api/config");
@@ -88,8 +95,11 @@ async function loadConfig() {
     $("#network-label").textContent = cfg.network;
     return cfg;
   } catch {
-    $("#contract-id").textContent = "konfigurasi tidak tersedia";
-    return null;
+    // Demo statis (GitHub Pages) tidak punya backend; tetap izinkan escrow on-chain.
+    $("#contract-id").textContent = FALLBACK_CONFIG.contract;
+    $("#explorer-link").href = FALLBACK_CONFIG.explorer;
+    $("#network-label").textContent = `${FALLBACK_CONFIG.network} (demo statis)`;
+    return FALLBACK_CONFIG;
   }
 }
 
