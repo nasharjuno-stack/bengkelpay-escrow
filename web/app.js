@@ -213,10 +213,11 @@ function setupWallet() {
         throw new Error("Seller/arbiter tidak boleh sama dengan dompet buyer.");
       }
       const rawAmount = $("#create-amount").value.trim();
-      const am = /^(\d+)(?:\.(\d{0,7}))?$/.exec(rawAmount);
-      if (!am) throw new Error("Nominal harus angka desimal, maksimal 7 desimal.");
-      const stroops = BigInt(am[1]) * 10000000n + BigInt((am[2] || "").padEnd(7, "0"));
+      const am = /^(\d*)(?:\.(\d{0,7}))?$/.exec(rawAmount);
+      if (!am || (!am[1] && !am[2])) throw new Error("Nominal harus angka desimal, maksimal 7 desimal.");
+      const stroops = BigInt(am[1] || "0") * 10000000n + BigInt((am[2] || "").padEnd(7, "0"));
       if (stroops < 1n) throw new Error("Nominal minimal 0,0000001 XLM (1 stroop).");
+      if (stroops > (1n << 127n) - 1n) throw new Error("Nominal terlalu besar (maks i128).");
       amount = stroops.toString();
       const deadlineMs = new Date($("#create-deadline").value).getTime();
       if (!Number.isFinite(deadlineMs)) throw new Error("Isi batas waktu (deadline).");
