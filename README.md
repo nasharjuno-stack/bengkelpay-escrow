@@ -9,6 +9,8 @@ If the workshop misses the deadline, the customer can claim the money back.
 
 **Live demo (static):** https://nasharjuno-stack.github.io/bengkelpay-escrow/
 
+**Demo video (129 s):** https://drive.google.com/open?id=1JdGFRy0UXeDaW3si59wd5y4yqoOzCSbU
+
 **Contract on Stellar testnet:**
 `CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB`
 ([explorer](https://stellar.expert/explorer/testnet/contract/CBALTCUNTQZMVA736D4LPXOBJMPXEIDANUJCKPCRF7XFM2FOIDXJQ7OB))
