@@ -212,9 +212,12 @@ function setupWallet() {
       if (seller === Wallet.state.address || arbiter === Wallet.state.address) {
         throw new Error("Seller/arbiter tidak boleh sama dengan dompet buyer.");
       }
-      const amountXlm = Number($("#create-amount").value);
-      if (!(amountXlm > 0)) throw new Error("Nominal harus lebih dari 0 XLM.");
-      amount = BigInt(Math.round(amountXlm * 1e7)).toString();
+      const rawAmount = $("#create-amount").value.trim();
+      const am = /^(\d+)(?:\.(\d{0,7}))?$/.exec(rawAmount);
+      if (!am) throw new Error("Nominal harus angka desimal, maksimal 7 desimal.");
+      const stroops = BigInt(am[1]) * 10000000n + BigInt((am[2] || "").padEnd(7, "0"));
+      if (stroops < 1n) throw new Error("Nominal minimal 0,0000001 XLM (1 stroop).");
+      amount = stroops.toString();
       const deadlineMs = new Date($("#create-deadline").value).getTime();
       if (!Number.isFinite(deadlineMs)) throw new Error("Isi batas waktu (deadline).");
       deadline = Math.floor(deadlineMs / 1000);
@@ -227,18 +230,31 @@ function setupWallet() {
     }
     createMsg("Menunggu tanda tangan Freighter...");
     $("#create-btn").disabled = true;
+    let id = null;
+    let hash = null;
     try {
-      const { sent, id } = await Wallet.createEscrow(contractId, RPC_URL, { seller, arbiter, amount, deadline, codeHash });
-      const hash = sent.sendTransactionResponse?.hash;
-      createMsg(`Escrow dibuat${id ? ` #${id}` : ""} (tx ${hash || "terkirim"}).`, "ok");
-      if (id) {
-        $("#onchain-id").value = String(id);
-        $("#onchain-id").dispatchEvent(new Event("input"));
-        const data = await Wallet.readEscrow(contractId, RPC_URL, id);
-        renderEscrow(data);
-      }
+      const sent = await Wallet.createEscrow(contractId, RPC_URL, { seller, arbiter, amount, deadline, codeHash });
+      id = sent.id;
+      hash = sent.sent.sendTransactionResponse?.hash;
+      createMsg(`Escrow dibuat${id ? ` #${id}` : ""} (tx ${hash || "terkirim"}). Membaca ulang...`, "ok");
     } catch (err) {
       createMsg(err.message, "err");
+      $("#create-btn").disabled = !Wallet.state.address;
+      return;
+    }
+    if (!id) {
+      createMsg(`Escrow dibuat (tx ${hash || "terkirim"}), tapi id tidak terbaca dari transaksi. Baca manual di explorer.`, "err");
+      $("#create-btn").disabled = !Wallet.state.address;
+      return;
+    }
+    $("#onchain-id").value = String(id);
+    $("#onchain-id").dispatchEvent(new Event("input"));
+    try {
+      const data = await Wallet.readEscrow(contractId, RPC_URL, id);
+      renderEscrow(data);
+      createMsg(`Escrow #${id} dibuat dan terbaca (tx ${hash || "terkirim"}).`, "ok");
+    } catch (err) {
+      createMsg(`Escrow #${id} SUDAH dibuat (tx ${hash || "terkirim"}), tapi baca ulang gagal: ${err.message}. Jangan buat ulang; baca escrow #${id} manual.`, "err");
     } finally {
       $("#create-btn").disabled = !Wallet.state.address;
     }

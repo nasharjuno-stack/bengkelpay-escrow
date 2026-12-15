@@ -122,6 +122,7 @@
           </label>
           <label>code_hash (hex 64, opsional)
             <input name="codeHash" id="create-code-hash" placeholder="kosong = 32 byte nol" maxlength="64" spellcheck="false" />
+            <small>Kosong = 32 byte nol: escrow tetap bisa dicairkan buyer/arbiter, tapi <b>tidak</b> lewat release_with_code.</small>
           </label>
           <button type="submit" class="btn" id="create-btn" disabled>Buat escrow on-chain</button>
           <p class="form-msg" id="create-msg" role="status"></p>
