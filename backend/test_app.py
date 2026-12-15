@@ -103,7 +103,7 @@ class ServiceTest(unittest.TestCase):
             (self.valid_order(amount="500"), "amount must be a positive integer (stroops)"),
             (self.valid_order(deadline="besok"), "deadline must be a positive unix timestamp"),
             (self.valid_order(code_hash="xyz"), "code_hash must be 64 lowercase hex chars (sha256)"),
-            (self.valid_order(buyer="bukan-alamat"), "buyer must be a Stellar address"),
+            (self.valid_order(buyer="bukan-alamat"), "buyer must be a Stellar account address (G...)"),
         ]
         for payload, expected in cases:
             status, body = self.request("POST", "/api/orders", payload)
@@ -130,6 +130,15 @@ class ServiceTest(unittest.TestCase):
         contract = "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L"
         self.assertTrue(is_valid_strkey(contract, "C"))
         self.assertFalse(is_valid_strkey(contract[:-1] + "A", "C"))
+
+    def test_rejects_contract_address_as_party(self):
+        contract = "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L"
+        self.assertTrue(is_valid_strkey(contract, "C"))
+        status, body = self.request("POST", "/api/orders", self.valid_order(buyer=contract))
+        self.assertEqual(status, 422, body)
+        self.assertIn(
+            "buyer must be a Stellar account address (G...), not a contract", body["errors"]
+        )
 
     def test_rejects_same_parties(self):
         status, body = self.request(

@@ -117,10 +117,12 @@ def validate_order(payload):
         if value is None:
             continue
         if not isinstance(value, str):
-            errors.append(f"{field} must be a Stellar address")
+            errors.append(f"{field} must be a Stellar account address (G...)")
         elif not ADDRESS_RE.match(value):
-            errors.append(f"{field} must be a Stellar address")
-        elif not is_valid_strkey(value, value[0]):
+            errors.append(f"{field} must be a Stellar account address (G...)")
+        elif not value.startswith("G"):
+            errors.append(f"{field} must be a Stellar account address (G...), not a contract")
+        elif not is_valid_strkey(value, "G"):
             errors.append(f"{field} is not a valid Stellar address (checksum)")
         else:
             clean[field] = value
