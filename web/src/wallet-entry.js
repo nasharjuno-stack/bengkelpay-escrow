@@ -2,6 +2,7 @@
 // Dibuat oleh: npm --prefix web run build:wallet (lihat web/package.json).
 import {
   Address,
+  Asset,
   Contract,
   Keypair,
   Networks,
@@ -26,6 +27,7 @@ import {
 
 window.BengkelPayWallet = {
   Address,
+  Asset,
   Contract,
   Keypair,
   Networks,

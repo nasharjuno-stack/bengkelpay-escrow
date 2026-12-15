@@ -145,6 +145,12 @@ function onchainMsg(text, kind) {
   el.textContent = text;
 }
 
+function createMsg(text, kind) {
+  const el = $("#create-msg");
+  el.className = kind ? `form-msg ${kind}` : "form-msg";
+  el.textContent = text;
+}
+
 function statusName(raw) {
   // scValToNative: enum unit = ["Funded"], enum berisi = {tag: ...} / ["Tag", nilai], string = teks.
   if (Array.isArray(raw)) return String(raw[0]);
@@ -176,7 +182,7 @@ function renderEscrow(data) {
     body.appendChild(row);
   }
   $("#onchain-chip").textContent = fields.status;
-  shownEscrow = { id: Number(data.id), status: fields.status };
+  shownEscrow = { id: Number(data.id), status: fields.status, buyer: String(data.buyer) };
   setFundEnabled(fields.status === "created");
 }
 
@@ -187,8 +193,54 @@ function setupWallet() {
       $("#wallet-address").textContent = `${address.slice(0, 8)}...${address.slice(-6)}`;
       $("#wallet-btn").textContent = "Dompet tersambung";
       $("#wallet-btn").disabled = true;
+      $("#create-btn").disabled = false;
+      $("#create-chip").textContent = "dompet tersambung";
     } catch (err) {
       $("#wallet-address").textContent = err.message;
+    }
+  });
+
+  $("#create-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!contractId) return createMsg("Konfigurasi kontrak belum termuat.", "err");
+    if (!Wallet.state.address) return createMsg("Sambungkan Freighter dulu.", "err");
+    let seller, arbiter, amount, deadline, codeHash;
+    try {
+      seller = Wallet.accountAddress($("#create-seller").value);
+      arbiter = Wallet.accountAddress($("#create-arbiter").value);
+      if (seller === arbiter) throw new Error("Seller dan arbiter harus berbeda.");
+      if (seller === Wallet.state.address || arbiter === Wallet.state.address) {
+        throw new Error("Seller/arbiter tidak boleh sama dengan dompet buyer.");
+      }
+      const amountXlm = Number($("#create-amount").value);
+      if (!(amountXlm > 0)) throw new Error("Nominal harus lebih dari 0 XLM.");
+      amount = BigInt(Math.round(amountXlm * 1e7)).toString();
+      const deadlineMs = new Date($("#create-deadline").value).getTime();
+      if (!Number.isFinite(deadlineMs)) throw new Error("Isi batas waktu (deadline).");
+      deadline = Math.floor(deadlineMs / 1000);
+      if (deadline <= Math.floor(Date.now() / 1000)) throw new Error("Batas waktu harus di masa depan.");
+      const hex = ($("#create-code-hash").value.trim() || "0".repeat(64));
+      if (!/^[0-9a-fA-F]{64}$/.test(hex)) throw new Error("code_hash harus 64 karakter hex.");
+      codeHash = Uint8Array.from(hex.match(/../g).map((h) => parseInt(h, 16)));
+    } catch (err) {
+      return createMsg(err.message, "err");
+    }
+    createMsg("Menunggu tanda tangan Freighter...");
+    $("#create-btn").disabled = true;
+    try {
+      const { sent, id } = await Wallet.createEscrow(contractId, RPC_URL, { seller, arbiter, amount, deadline, codeHash });
+      const hash = sent.sendTransactionResponse?.hash;
+      createMsg(`Escrow dibuat${id ? ` #${id}` : ""} (tx ${hash || "terkirim"}).`, "ok");
+      if (id) {
+        $("#onchain-id").value = String(id);
+        $("#onchain-id").dispatchEvent(new Event("input"));
+        const data = await Wallet.readEscrow(contractId, RPC_URL, id);
+        renderEscrow(data);
+      }
+    } catch (err) {
+      createMsg(err.message, "err");
+    } finally {
+      $("#create-btn").disabled = !Wallet.state.address;
     }
   });
 
@@ -225,17 +277,34 @@ function setupWallet() {
     if (shownEscrow.status !== "created") {
       return onchainMsg(`Escrow #${id} berstatus ${shownEscrow.status}, tidak bisa didanai.`, "err");
     }
+    if (!Wallet.state.address) {
+      return onchainMsg("Sambungkan Freighter dulu.", "err");
+    }
+    if (Wallet.state.address !== shownEscrow.buyer) {
+      return onchainMsg(
+        `Dompet tersambung bukan buyer escrow #${id} (buyer ${shownEscrow.buyer.slice(0, 8)}..., dompet ${Wallet.state.address.slice(0, 8)}...).`,
+        "err"
+      );
+    }
     onchainMsg("Menunggu tanda tangan Freighter...");
+    let hash = null;
     try {
       const sent = await Wallet.fund(contractId, RPC_URL, id);
-      const hash = sent.sendTransactionResponse?.hash;
+      hash = sent.sendTransactionResponse?.hash;
       onchainMsg(`Fund terkirim: ${hash || "transaksi terkirim"}. Membaca ulang status...`, "ok");
       setFundEnabled(false);
+    } catch (err) {
+      return onchainMsg(err.message, "err");
+    }
+    try {
       const data = await Wallet.readEscrow(contractId, RPC_URL, id);
       renderEscrow(data);
       onchainMsg(`Danai escrow #${id} selesai. Status sekarang: ${statusName(data.status).toLowerCase()}.`, "ok");
     } catch (err) {
-      onchainMsg(err.message, "err");
+      onchainMsg(
+        `Fund sudah terkirim (${hash || "hash tidak tersedia"}), tapi baca ulang status gagal: ${err.message}. Cek explorer sebelum ulangi.`,
+        "err"
+      );
     }
   });
 }

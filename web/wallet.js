@@ -21,6 +21,10 @@ const Wallet = (() => {
     if (net.networkPassphrase !== lib.Networks.TESTNET) {
       throw new Error("Ganti jaringan Freighter ke TESTNET dulu.");
     }
+    if (state.address !== access.address) {
+      state.client = null;
+      state.contract = null;
+    }
     state.address = access.address;
     state.network = net;
     return state.address;
@@ -75,6 +79,31 @@ const Wallet = (() => {
     return lib.scValToNative(sim.result.retval);
   }
 
+  async function createEscrow(contractId, rpcUrl, params) {
+    const c = await client(contractId, rpcUrl);
+    const tx = await c.create_escrow({
+      buyer: new lib.Address(state.address).toScVal(),
+      seller: new lib.Address(params.seller).toScVal(),
+      arbiter: new lib.Address(params.arbiter).toScVal(),
+      token: new lib.Address(lib.Asset.native().contractId(lib.Networks.TESTNET)).toScVal(),
+      amount: lib.nativeToScVal(BigInt(params.amount), { type: "i128" }),
+      code_hash: lib.nativeToScVal(params.codeHash, { type: "bytes" }),
+      deadline: lib.nativeToScVal(BigInt(params.deadline), { type: "u64" }),
+    });
+    const sent = await tx.signAndSend();
+    const rv = sent.getTransactionResponse?.returnValue;
+    const id = rv ? Number(lib.scValToNative(rv)) : null;
+    return { sent, id };
+  }
+
+  function accountAddress(value) {
+    const s = String(value || "").trim();
+    if (!lib.StrKey.isValidEd25519PublicKey(s)) {
+      throw new Error(`Alamat tidak valid: "${s || "(kosong)"}" harus alamat akun Stellar G...`);
+    }
+    return s;
+  }
+
   async function fund(contractId, rpcUrl, id) {
     const c = await client(contractId, rpcUrl);
     const tx = await c.fund({ id: lib.nativeToScVal(BigInt(id), { type: "u64" }) });
@@ -82,5 +111,5 @@ const Wallet = (() => {
     return sent;
   }
 
-  return { available, connect, readEscrow, fund, state };
+  return { available, connect, readEscrow, createEscrow, accountAddress, fund, state };
 })();
