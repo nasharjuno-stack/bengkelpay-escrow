@@ -58,6 +58,10 @@
       </div>
       <p class="mono contract-id" id="contract-id">memuat...</p>
       <p class="muted small">Dana ditahan kontrak, bukan bengkel. Kode penyelesaian hanya diketahui pelanggan.</p>
+      <div class="wallet-bar">
+        <button class="btn btn-ghost" id="wallet-btn" type="button">Sambungkan Freighter</button>
+        <span class="mono small muted" id="wallet-address">dompet belum tersambung</span>
+      </div>
     </section>
 
     <div class="columns">
@@ -99,10 +103,25 @@
         <ul class="order-list" id="order-list">
           <li class="empty">Belum ada pesanan.</li>
         </ul>
+        <div class="panel-head onchain-head">
+          <h2>Escrow on-chain</h2>
+          <span class="chip" id="onchain-chip">baca kontrak</span>
+        </div>
+        <label>Nomor escrow (id kontrak)
+          <input id="onchain-id" type="number" min="1" step="1" placeholder="1" />
+        </label>
+        <div class="onchain-body mono small" id="onchain-body">Masukkan id lalu tekan Baca.</div>
+        <div class="row">
+          <button class="btn btn-ghost" id="onchain-read" type="button">Baca</button>
+          <button class="btn" id="onchain-fund" type="button" disabled>Danai (fund)</button>
+        </div>
+        <p class="form-msg" id="onchain-msg" role="status"></p>
       </section>
     </div>
   </main>
 
+  <script src="/vendor/wallet.js"></script>
+  <script src="/wallet.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

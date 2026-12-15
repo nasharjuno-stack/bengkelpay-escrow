@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 backend/*.db
 target/
+web/node_modules/

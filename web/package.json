@@ -1,0 +1,16 @@
+{
+  "name": "bengkelpay-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Dashboard BengkelPay: aset statis + bundel wallet (Soroban SDK + Freighter).",
+  "scripts": {
+    "build:wallet": "esbuild src/wallet-entry.js --bundle --minify --format=iife --outfile=vendor/wallet.js"
+  },
+  "dependencies": {
+    "@stellar/freighter-api": "6.0.1",
+    "@stellar/stellar-sdk": "17.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

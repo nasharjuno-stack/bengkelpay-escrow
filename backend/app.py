@@ -5,11 +5,13 @@ serves the web interface. The Soroban contract remains the source of truth
 for money; this service only stores order metadata for the workshop UI.
 """
 
+import base64
 import json
 import os
 import re
 import sqlite3
 import sys
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -29,6 +31,51 @@ HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 
 REQUIRED_FIELDS = ("buyer", "seller", "arbiter", "amount", "deadline", "code_hash")
 STATUSES = ("pending", "funded", "released", "refunded", "disputed", "resolved", "cancelled")
+
+# Transisi status yang sah. Status akhir tidak punya kelanjutan.
+ALLOWED_TRANSITIONS = {
+    "pending": {"funded", "cancelled"},
+    "funded": {"released", "refunded", "disputed"},
+    "disputed": {"resolved", "refunded"},
+    "released": set(),
+    "refunded": set(),
+    "resolved": set(),
+    "cancelled": set(),
+}
+
+
+def crc16_xmodem(data: bytes) -> int:
+    crc = 0
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else crc << 1
+            crc &= 0xFFFF
+    return crc
+
+
+def is_valid_strkey(address: str, kind: str) -> bool:
+    """Full StrKey check: base32 payload, version byte and CRC16-XModem checksum.
+
+    kind 'G' = account (ed25519 public key, version 6<<3), 'C' = contract (2<<3).
+    """
+    if not isinstance(address, str) or not ADDRESS_RE.match(address):
+        return False
+    expected_version = {"G": 6 << 3, "C": 2 << 3}[kind]
+    if address[0] != kind:
+        return False
+    try:
+        raw = base64.b32decode(address, casefold=False)
+    except Exception:
+        return False
+    if len(raw) != 35:
+        return False
+    payload, checksum = raw[:-2], raw[-2:]
+    if payload[0] != expected_version:
+        return False
+    expected = crc16_xmodem(payload).to_bytes(2, "little")
+    return checksum == expected
+
 
 
 def connect(db_path=None):
@@ -67,9 +114,15 @@ def validate_order(payload):
             errors.append(f"missing field: {field}")
     for field in ("buyer", "seller", "arbiter"):
         value = payload.get(field)
-        if value is not None and not (isinstance(value, str) and ADDRESS_RE.match(value)):
+        if value is None:
+            continue
+        if not isinstance(value, str):
             errors.append(f"{field} must be a Stellar address")
-        elif value is not None:
+        elif not ADDRESS_RE.match(value):
+            errors.append(f"{field} must be a Stellar address")
+        elif not is_valid_strkey(value, value[0]):
+            errors.append(f"{field} is not a valid Stellar address (checksum)")
+        else:
             clean[field] = value
     amount = payload.get("amount")
     if amount is not None:
@@ -81,6 +134,8 @@ def validate_order(payload):
     if deadline is not None:
         if isinstance(deadline, bool) or not isinstance(deadline, int) or deadline <= 0:
             errors.append("deadline must be a positive unix timestamp")
+        elif deadline <= int(time.time()):
+            errors.append("deadline must be in the future")
         else:
             clean["deadline"] = deadline
     code_hash = payload.get("code_hash")
@@ -249,13 +304,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         conn = connect(self.db_path)
         try:
-            cursor = conn.execute(
-                "UPDATE orders SET status = ? WHERE id = ?", (status, order_id)
-            )
-            conn.commit()
-            if cursor.rowcount == 0:
+            row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+            if row is None:
                 self.send_json(404, {"error": "order not found"})
                 return
+            allowed = ALLOWED_TRANSITIONS.get(row["status"], set())
+            if status not in allowed:
+                self.send_json(
+                    422,
+                    {
+                        "error": f"invalid transition {row['status']} -> {status}",
+                        "allowed": sorted(allowed),
+                    },
+                )
+                return
+            conn.execute("UPDATE orders SET status = ? WHERE id = ?", (status, order_id))
+            conn.commit()
             row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
             self.send_json(200, order_to_dict(row))
         finally:

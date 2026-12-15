@@ -9,17 +9,20 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app import make_server  # noqa: E402
+from app import is_valid_strkey, make_server  # noqa: E402
 
-BUYER = "G" + "A" * 55
-SELLER = "G" + "B" * 55
-ARBITER = "G" + "C" * 55
+# Alamat dengan checksum StrKey (CRC16-XModem) benar, dibuat dengan kode sendiri.
+BUYER = "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H"
+SELLER = "GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA"
+ARBITER = "GABQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQGAYDAMBQHGPC"
+FUTURE = int(time.time()) + 86400
 CODE_HASH = "ab" * 32
 
 
@@ -59,7 +62,7 @@ class ServiceTest(unittest.TestCase):
             "seller": SELLER,
             "arbiter": ARBITER,
             "amount": 5000000,
-            "deadline": 1800000000,
+            "deadline": FUTURE,
             "code_hash": CODE_HASH,
         }
         order.update(overrides)
@@ -110,6 +113,24 @@ class ServiceTest(unittest.TestCase):
                 f"expected {expected!r} in {body['errors']}",
             )
 
+    def test_rejects_past_deadline(self):
+        status, body = self.request("POST", "/api/orders", self.valid_order(deadline=1))
+        self.assertEqual(status, 422, body)
+        self.assertIn("deadline must be in the future", body["errors"])
+
+    def test_rejects_bad_checksum_address(self):
+        fake = "G" + "A" * 55  # bentuk benar, checksum StrKey salah
+        self.assertFalse(is_valid_strkey(fake, "G"))
+        status, body = self.request("POST", "/api/orders", self.valid_order(buyer=fake))
+        self.assertEqual(status, 422, body)
+        self.assertIn("buyer is not a valid Stellar address (checksum)", body["errors"])
+
+    def test_strkey_accepts_valid_account_and_contract(self):
+        self.assertTrue(is_valid_strkey(BUYER, "G"))
+        contract = "CAEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQSCIJBEEQTD2L"
+        self.assertTrue(is_valid_strkey(contract, "C"))
+        self.assertFalse(is_valid_strkey(contract[:-1] + "A", "C"))
+
     def test_rejects_same_parties(self):
         status, body = self.request(
             "POST", "/api/orders", self.valid_order(arbiter=BUYER)
@@ -153,6 +174,34 @@ class ServiceTest(unittest.TestCase):
             "PATCH", "/api/orders/999999/status", {"status": "funded"}
         )
         self.assertEqual(status, 404)
+
+    def test_status_transitions_are_guarded(self):
+        status, body = self.request("POST", "/api/orders", self.valid_order())
+        order_id = body["id"]
+        path = f"/api/orders/{order_id}/status"
+
+        # pending tidak boleh melompat ke released, dan tidak boleh mundur.
+        status, body = self.request("PATCH", path, {"status": "released"})
+        self.assertEqual(status, 422)
+        self.assertIn("pending -> released", body["error"])
+        self.assertEqual(body["allowed"], ["cancelled", "funded"])
+
+        status, body = self.request("PATCH", path, {"status": "funded"})
+        self.assertEqual(status, 200)
+
+        status, body = self.request("PATCH", path, {"status": "pending"})
+        self.assertEqual(status, 422)
+
+        status, body = self.request("PATCH", path, {"status": "disputed"})
+        self.assertEqual(status, 200)
+
+        status, body = self.request("PATCH", path, {"status": "resolved"})
+        self.assertEqual(status, 200)
+
+        # Status akhir terkunci.
+        status, body = self.request("PATCH", path, {"status": "funded"})
+        self.assertEqual(status, 422)
+        self.assertEqual(body["allowed"], [])
 
     def test_unknown_order_and_endpoint(self):
         status, _ = self.request("GET", "/api/orders/999999")

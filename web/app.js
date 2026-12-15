@@ -86,8 +86,10 @@ async function loadConfig() {
     $("#contract-id").textContent = cfg.contract;
     $("#explorer-link").href = cfg.explorer;
     $("#network-label").textContent = cfg.network;
+    return cfg;
   } catch {
     $("#contract-id").textContent = "konfigurasi tidak tersedia";
+    return null;
   }
 }
 
@@ -125,6 +127,99 @@ function setupForm() {
 }
 
 $("#refresh-btn").addEventListener("click", loadOrders);
+
+// -- escrow on-chain ------------------------------------------------------
+const RPC_URL = "https://soroban-testnet.stellar.org";
+let contractId = null;
+
+function onchainMsg(text, kind) {
+  const el = $("#onchain-msg");
+  el.className = kind ? `form-msg ${kind}` : "form-msg";
+  el.textContent = text;
+}
+
+function statusName(raw) {
+  // scValToNative: enum unit = ["Funded"], enum berisi = {tag: ...} / ["Tag", nilai], string = teks.
+  if (Array.isArray(raw)) return String(raw[0]);
+  if (raw && typeof raw === "object") return String(raw.tag ?? raw[0] ?? raw);
+  return String(raw);
+}
+
+function renderEscrow(data) {
+  const body = $("#onchain-body");
+  body.innerHTML = "";
+  const fields = {
+    id: data.id,
+    status: statusName(data.status).toLowerCase(),
+    amount: fmtAmount(data.amount),
+    buyer: data.buyer,
+    seller: data.seller,
+    arbiter: data.arbiter,
+    deadline: new Date(Number(data.deadline) * 1000).toLocaleString("id-ID"),
+  };
+  for (const [key, value] of Object.entries(fields)) {
+    const row = document.createElement("div");
+    row.className = "onchain-row";
+    const k = document.createElement("span");
+    k.className = "muted";
+    k.textContent = key;
+    const v = document.createElement("span");
+    v.textContent = String(value);
+    row.append(k, v);
+    body.appendChild(row);
+  }
+  $("#onchain-chip").textContent = fields.status;
+  $("#onchain-fund").disabled = fields.status !== "created";
+}
+
+function setupWallet() {
+  $("#wallet-btn").addEventListener("click", async () => {
+    try {
+      const address = await Wallet.connect();
+      $("#wallet-address").textContent = `${address.slice(0, 8)}...${address.slice(-6)}`;
+      $("#wallet-btn").textContent = "Dompet tersambung";
+      $("#wallet-btn").disabled = true;
+    } catch (err) {
+      $("#wallet-address").textContent = err.message;
+    }
+  });
+
+  $("#onchain-read").addEventListener("click", async () => {
+    const id = Number($("#onchain-id").value);
+    if (!contractId) return onchainMsg("Konfigurasi kontrak belum termuat.", "err");
+    if (!Number.isInteger(id) || id < 1) return onchainMsg("Isi nomor escrow (bulat >= 1).", "err");
+    onchainMsg("Membaca kontrak...");
+    try {
+      const data = await Wallet.readEscrow(contractId, RPC_URL, id);
+      renderEscrow(data);
+      onchainMsg("Data dibaca langsung dari kontrak testnet.", "ok");
+    } catch (err) {
+      $("#onchain-body").textContent = "Gagal membaca.";
+      $("#onchain-chip").textContent = "galat";
+      onchainMsg(err.message, "err");
+    }
+  });
+
+  $("#onchain-fund").addEventListener("click", async () => {
+    const id = Number($("#onchain-id").value);
+    if (!contractId) return onchainMsg("Konfigurasi kontrak belum termuat.", "err");
+    if (!Number.isInteger(id) || id < 1) return onchainMsg("Isi nomor escrow (bulat >= 1).", "err");
+    onchainMsg("Menunggu tanda tangan Freighter...");
+    try {
+      const sent = await Wallet.fund(contractId, RPC_URL, id);
+      const hash = sent.sendTransactionResponse?.hash;
+      onchainMsg(`Fund dikirim: ${hash || "transaksi terkirim"}.`, "ok");
+      $("#onchain-fund").disabled = true;
+    } catch (err) {
+      onchainMsg(err.message, "err");
+    }
+  });
+}
+
+const loadConfigDone = loadConfig().then((cfg) => {
+  contractId = cfg?.contract || null;
+});
+
+loadConfigDone.then(setupWallet);
 setupForm();
-loadConfig();
 loadOrders();

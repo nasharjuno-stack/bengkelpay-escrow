@@ -197,6 +197,13 @@ input:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(99, 102,
 
 .empty { color: var(--muted); font-size: 14px; padding: 12px 4px; }
 
+.wallet-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.onchain-head { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.onchain-body { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px dashed var(--line); border-radius: 12px; margin: 12px 0; color: var(--muted); }
+.onchain-row { display: flex; justify-content: space-between; gap: 14px; }
+.onchain-row span:last-child { color: var(--text); text-align: right; word-break: break-all; }
+#onchain-id { max-width: 200px; }
+
 @media (max-width: 900px) {
   body { grid-template-columns: 1fr; }
   .sidebar { flex-direction: row; align-items: center; gap: 16px; padding: 14px 16px; border-right: none; border-bottom: 1px solid var(--line); }
