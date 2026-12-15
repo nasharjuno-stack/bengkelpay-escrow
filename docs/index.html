@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BengkelPay Escrow</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">B</span>
+      <span>BengkelPay</span>
+    </div>
+    <nav>
+      <a class="nav-item active" href="#dashboard">Dashboard</a>
+      <a class="nav-item" href="#orders">Pesanan</a>
+      <a class="nav-item" href="#contract">Kontrak</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="dot"></span>
+      <span id="network-label">testnet</span>
+    </div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div>
+        <h1>Dashboard Bengkel</h1>
+        <p class="muted">Escrow pembayaran servis motor di Stellar</p>
+        <p class="muted">Demo statis (GitHub Pages): escrow on-chain jalan lewat dompet; daftar pesanan backend tidak tersedia di sini.</p>
+      </div>
+      <span class="chip chip-live">Terhubung testnet</span>
+    </header>
+
+    <section class="kpi-grid" id="dashboard">
+      <article class="kpi">
+        <p class="kpi-label">Total pesanan</p>
+        <p class="kpi-value" id="kpi-total">0</p>
+      </article>
+      <article class="kpi">
+        <p class="kpi-label">Didanai</p>
+        <p class="kpi-value" id="kpi-funded">0</p>
+      </article>
+      <article class="kpi">
+        <p class="kpi-label">Selesai</p>
+        <p class="kpi-value" id="kpi-released">0</p>
+      </article>
+      <article class="kpi">
+        <p class="kpi-label">Sengketa</p>
+        <p class="kpi-value" id="kpi-disputed">0</p>
+      </article>
+    </section>
+
+    <section class="panel" id="contract">
+      <div class="panel-head">
+        <h2>Kontrak escrow</h2>
+        <a class="link" id="explorer-link" href="#" target="_blank" rel="noopener">Buka explorer</a>
+      </div>
+      <p class="mono contract-id" id="contract-id">memuat...</p>
+      <p class="muted small">Dana ditahan kontrak, bukan bengkel. Kode penyelesaian hanya diketahui pelanggan.</p>
+      <div class="wallet-bar">
+        <button class="btn btn-ghost" id="wallet-btn" type="button">Sambungkan Freighter</button>
+        <span class="mono small muted" id="wallet-address">dompet belum tersambung</span>
+      </div>
+    </section>
+
+    <div class="columns">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Buat pesanan</h2>
+        </div>
+        <form id="order-form" novalidate>
+          <label>Alamat pelanggan (buyer)
+            <input name="buyer" placeholder="G..." required />
+          </label>
+          <label>Alamat bengkel (seller)
+            <input name="seller" placeholder="G..." required />
+          </label>
+          <label>Alamat arbiter
+            <input name="arbiter" placeholder="G..." required />
+          </label>
+          <div class="row">
+            <label>Nominal (stroops)
+              <input name="amount" type="number" min="1" step="1" placeholder="5000000" required />
+            </label>
+            <label>Tenggat (unix)
+              <input name="deadline" type="number" min="1" step="1" placeholder="1800000000" required />
+            </label>
+          </div>
+          <label>Hash kode konfirmasi (sha256 hex)
+            <input name="code_hash" placeholder="64 karakter hex" required />
+          </label>
+          <button type="submit" class="btn">Simpan pesanan</button>
+          <p class="form-msg" id="form-msg" role="status"></p>
+        </form>
+      </section>
+
+      <section class="panel" id="orders">
+        <div class="panel-head">
+          <h2>Pesanan terbaru</h2>
+          <button class="btn btn-ghost" id="refresh-btn" type="button">Muat ulang</button>
+        </div>
+        <ul class="order-list" id="order-list">
+          <li class="empty">Belum ada pesanan.</li>
+        </ul>
+        <div class="panel-head onchain-head">
+          <h2>Buat escrow on-chain</h2>
+          <span class="chip" id="create-chip">dompet belum tersambung</span>
+        </div>
+        <form id="create-form" class="order-form" novalidate>
+          <label>Seller (alamat G...)
+            <input name="seller" id="create-seller" placeholder="G..." autocomplete="off" spellcheck="false" />
+          </label>
+          <label>Arbiter (alamat G...)
+            <input name="arbiter" id="create-arbiter" placeholder="G..." autocomplete="off" spellcheck="false" />
+          </label>
+          <label>Nominal (XLM)
+            <input name="amount" id="create-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="1" />
+          </label>
+          <label>Batas waktu (deadline)
+            <input name="deadline" id="create-deadline" type="datetime-local" />
+          </label>
+          <label>code_hash (hex 64, opsional)
+            <input name="codeHash" id="create-code-hash" placeholder="kosong = 32 byte nol" maxlength="64" spellcheck="false" />
+            <small>Kosong = 32 byte nol: escrow tetap bisa dicairkan buyer/arbiter, tapi <b>tidak</b> lewat release_with_code.</small>
+          </label>
+          <button type="submit" class="btn" id="create-btn" disabled>Buat escrow on-chain</button>
+          <p class="form-msg" id="create-msg" role="status"></p>
+        </form>
+        <div class="panel-head onchain-head">
+          <h2>Escrow on-chain</h2>
+          <span class="chip" id="onchain-chip">baca kontrak</span>
+        </div>
+        <label>Nomor escrow (id kontrak)
+          <input id="onchain-id" type="number" min="1" step="1" placeholder="1" />
+        </label>
+        <div class="onchain-body mono small" id="onchain-body">Masukkan id lalu tekan Baca.</div>
+        <div class="row">
+          <button class="btn btn-ghost" id="onchain-read" type="button">Baca</button>
+          <button class="btn" id="onchain-fund" type="button" disabled>Danai (fund)</button>
+        </div>
+        <p class="form-msg" id="onchain-msg" role="status"></p>
+      </section>
+    </div>
+  </main>
+
+  <script src="vendor/wallet.js"></script>
+  <script src="wallet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
