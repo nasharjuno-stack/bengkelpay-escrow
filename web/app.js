@@ -131,6 +131,13 @@ $("#refresh-btn").addEventListener("click", loadOrders);
 // -- escrow on-chain ------------------------------------------------------
 const RPC_URL = "https://soroban-testnet.stellar.org";
 let contractId = null;
+let shownEscrow = null; // escrow yang benar-benar sedang ditampilkan
+
+function setFundEnabled(enabled) {
+  const btn = $("#onchain-fund");
+  btn.disabled = !enabled;
+  btn.textContent = shownEscrow ? `Danai escrow #${shownEscrow.id}` : "Danai (fund)";
+}
 
 function onchainMsg(text, kind) {
   const el = $("#onchain-msg");
@@ -169,7 +176,8 @@ function renderEscrow(data) {
     body.appendChild(row);
   }
   $("#onchain-chip").textContent = fields.status;
-  $("#onchain-fund").disabled = fields.status !== "created";
+  shownEscrow = { id: Number(data.id), status: fields.status };
+  setFundEnabled(fields.status === "created");
 }
 
 function setupWallet() {
@@ -182,6 +190,13 @@ function setupWallet() {
     } catch (err) {
       $("#wallet-address").textContent = err.message;
     }
+  });
+
+  $("#onchain-id").addEventListener("input", () => {
+    shownEscrow = null;
+    setFundEnabled(false);
+    $("#onchain-chip").textContent = "belum dibaca";
+    $("#onchain-body").innerHTML = "";
   });
 
   $("#onchain-read").addEventListener("click", async () => {
@@ -204,12 +219,21 @@ function setupWallet() {
     const id = Number($("#onchain-id").value);
     if (!contractId) return onchainMsg("Konfigurasi kontrak belum termuat.", "err");
     if (!Number.isInteger(id) || id < 1) return onchainMsg("Isi nomor escrow (bulat >= 1).", "err");
+    if (!shownEscrow || shownEscrow.id !== id) {
+      return onchainMsg(`Baca escrow #${id} dulu sebelum mendanai.`, "err");
+    }
+    if (shownEscrow.status !== "created") {
+      return onchainMsg(`Escrow #${id} berstatus ${shownEscrow.status}, tidak bisa didanai.`, "err");
+    }
     onchainMsg("Menunggu tanda tangan Freighter...");
     try {
       const sent = await Wallet.fund(contractId, RPC_URL, id);
       const hash = sent.sendTransactionResponse?.hash;
-      onchainMsg(`Fund dikirim: ${hash || "transaksi terkirim"}.`, "ok");
-      $("#onchain-fund").disabled = true;
+      onchainMsg(`Fund terkirim: ${hash || "transaksi terkirim"}. Membaca ulang status...`, "ok");
+      setFundEnabled(false);
+      const data = await Wallet.readEscrow(contractId, RPC_URL, id);
+      renderEscrow(data);
+      onchainMsg(`Danai escrow #${id} selesai. Status sekarang: ${statusName(data.status).toLowerCase()}.`, "ok");
     } catch (err) {
       onchainMsg(err.message, "err");
     }

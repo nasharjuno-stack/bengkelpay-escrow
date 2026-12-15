@@ -28,7 +28,7 @@ const Wallet = (() => {
 
   async function client(contractId, rpcUrl) {
     if (!state.address) throw new Error("Sambungkan Freighter dulu.");
-    if (!state.client) {
+    if (!state.client || state.contract !== contractId) {
       state.contract = contractId;
       state.client = await lib.contract.Client.from({
         contractId,
