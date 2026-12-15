@@ -1,6 +1,4 @@
+__pycache__/
+*.pyc
+backend/*.db
 target/
-*.wasm
-.env
-.env.*
-node_modules/
-.DS_Store
